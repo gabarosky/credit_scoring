@@ -52,18 +52,6 @@ def log_run(run_name: str, model, X: pd.DataFrame, y: pd.Series,
     return metrics
 
 
-def baseline_model() -> Pipeline:
-    """Pipeline: imputer (mediana, fit sobre train) + Random Forest.
-    El imputer dentro del pipeline evita leakage y permite NaN en X."""
-    return Pipeline([
-        ("imputer", SimpleImputer(strategy="median")),
-        ("clf", RandomForestClassifier(
-            n_estimators=300, min_samples_leaf=10, max_depth=None,
-            n_jobs=-1, random_state=42,
-        )),
-    ])
-
-
 def baseline_logit() -> Pipeline:
     """Pipeline: imputer (mediana) + scaler + Logistic Regression.
     Scaler necesario: la logística asume features en escala comparable.
