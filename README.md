@@ -119,6 +119,7 @@ credit-scoring-project/
 ├── .gitignore
 ├── requirements.txt
 └── README.md
+```
 
 ## 7. Cómo ejecutar el proyecto localmente
 ### 1. Instalar dependencias:

@@ -57,6 +57,27 @@ def setup_mlflow(experiment_name="credit_scoring_models"):
     mlflow.set_tracking_uri(MLFLOW_DIR.resolve().as_uri())
     mlflow.set_experiment(experiment_name)
 
+def log_run(run_name: str, model, X: pd.DataFrame, y: pd.Series,
+            feature_groups: list[str], extra_params: dict = None) -> dict:
+    """Loguea un run de benchmark de features en MLflow (usado en Notebook 02)."""
+    mlflow.set_tracking_uri(MLFLOW_DIR.resolve().as_uri())
+    mlflow.set_experiment("credit_scoring_features")
+
+    # El nuevo evaluate_cv devuelve una tupla: (metrics, oof_probs)
+    # Para el benchmark de features, ignoramos las oof_probs usando "_"
+    metrics, _ = evaluate_cv(model, X, y) 
+    
+    with mlflow.start_run(run_name=run_name):
+        mlflow.log_params({
+            "model":      type(model).__name__,
+            "groups":     ",".join(feature_groups) or "baseline",
+            "n_features": X.shape[1],
+            "cv_folds":   CV.get_n_splits(),
+            **(extra_params or {}),
+        })
+        mlflow.log_metrics(metrics)
+        
+    return metrics
 
 def baseline_logit() -> Pipeline:
     return Pipeline([
