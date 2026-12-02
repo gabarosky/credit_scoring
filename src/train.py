@@ -3,75 +3,70 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+# MLflow: permite usar el file store local (mlruns/)
 os.environ["MLFLOW_ALLOW_FILE_STORE"] = "true"
 
 import mlflow
 import mlflow.sklearn
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
-from sklearn.model_selection import StratifiedKFold, cross_validate
+from sklearn.model_selection import StratifiedKFold
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score, average_precision_score, brier_score_loss
 from lightgbm import LGBMClassifier
+from scipy.stats import ks_2samp
 
 ROOT = Path(__file__).resolve().parent.parent
 MLFLOW_DIR = ROOT / "mlruns"
 MLFLOW_DIR.mkdir(parents=True, exist_ok=True)
-
 CV = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
 
-# scorers built-in: manejan predict_proba internamente, no necesitan make_scorer
-SCORERS = {
-    "auc":    "roc_auc",
-    "pr_auc": "average_precision",
-}
 
+def evaluate_cv(model, X: pd.DataFrame, y: pd.Series, cv=CV) -> tuple[dict, np.ndarray]:
+    """CV manual sobre folds estratificados. Devuelve métricas y OOF."""
+    aucs, pr_aucs, kss, briers = [], [], [], []
+    oof_probs = np.zeros(len(y), dtype=float)
 
-def evaluate_cv(model, X: pd.DataFrame, y: pd.Series, cv=CV) -> dict:
-    scores = cross_validate(model, X, y, cv=cv, scoring=SCORERS, n_jobs=-1)
-    return {
-        "auc_mean":    scores["test_auc"].mean(),
-        "auc_std":     scores["test_auc"].std(),
-        "pr_auc_mean": scores["test_pr_auc"].mean(),
-        "pr_auc_std":  scores["test_pr_auc"].std(),
-        "gini_mean":   2 * scores["test_auc"].mean() - 1,
+    for fold, (tr_idx, val_idx) in enumerate(cv.split(X, y), 1):
+        X_tr, X_val = X.iloc[tr_idx], X.iloc[val_idx]
+        y_tr, y_val = y.iloc[tr_idx], y.iloc[val_idx]
+
+        model.fit(X_tr, y_tr)
+        probs = model.predict_proba(X_val)[:, 1]
+        oof_probs[val_idx] = probs
+
+        aucs.append(roc_auc_score(y_val, probs))
+        pr_aucs.append(average_precision_score(y_val, probs))
+        kss.append(ks_2samp(probs[y_val == 1], probs[y_val == 0]).statistic)
+        briers.append(brier_score_loss(y_val, probs))
+
+    metrics = {
+        "auc_mean":    float(np.mean(aucs)),    "auc_std":    float(np.std(aucs)),
+        "pr_auc_mean": float(np.mean(pr_aucs)), "pr_auc_std": float(np.std(pr_aucs)),
+        "ks_mean":     float(np.mean(kss)),     "ks_std":     float(np.std(kss)),
+        "brier_mean":  float(np.mean(briers)),  "brier_std":  float(np.std(briers)),
+        "gini_mean":   2 * float(np.mean(aucs)) - 1,
     }
+    return metrics, oof_probs
 
 
-def log_run(run_name: str, model, X: pd.DataFrame, y: pd.Series,
-            feature_groups: list[str], extra_params: dict | None = None) -> dict:
+def setup_mlflow(experiment_name="credit_scoring_models"):
+    """Configura el tracking URI al file store local (mlruns/)."""
     mlflow.set_tracking_uri(MLFLOW_DIR.resolve().as_uri())
-    mlflow.set_experiment("credit_scoring_features")
-
-    metrics = evaluate_cv(model, X, y)
-    with mlflow.start_run(run_name=run_name):
-        mlflow.log_params({
-            "model":      type(model).__name__,
-            "groups":     ",".join(feature_groups) or "baseline",
-            "n_features": X.shape[1],
-            "cv_folds":   CV.get_n_splits(),
-            **(extra_params or {}),
-        })
-        mlflow.log_metrics(metrics)
-    return metrics
+    mlflow.set_experiment(experiment_name)
 
 
 def baseline_logit() -> Pipeline:
-    """Pipeline: imputer (mediana) + scaler + Logistic Regression.
-    Scaler necesario: la logística asume features en escala comparable.
-    class_weight=None: baseline natural, sin resampling."""
     return Pipeline([
         ("imputer", SimpleImputer(strategy="median")),
         ("scaler",  StandardScaler()),
-        ("clf",     LogisticRegression(
-            max_iter=2000, solver="lbfgs", random_state=42,
-        )),
+        ("clf",     LogisticRegression(max_iter=2000, solver="lbfgs", random_state=42)),
     ])
 
 
 def baseline_rf() -> Pipeline:
-    """Random Forest baseline. Pipeline con imputer para NaN."""
     return Pipeline([
         ("imputer", SimpleImputer(strategy="median")),
         ("clf", RandomForestClassifier(
@@ -82,7 +77,6 @@ def baseline_rf() -> Pipeline:
 
 
 def baseline_lgbm() -> Pipeline:
-    """LightGBM baseline. Mismos defaults que los benchmarks estándar."""
     return Pipeline([
         ("imputer", SimpleImputer(strategy="median")),
         ("clf", LGBMClassifier(
@@ -90,3 +84,61 @@ def baseline_lgbm() -> Pipeline:
             n_jobs=-1, random_state=42, verbose=-1,
         )),
     ])
+
+
+def lgbm_tuned() -> Pipeline:
+    """LightGBM con hiperparámetros óptimos (Sección 4)."""
+    return Pipeline([
+        ("imputer", SimpleImputer(strategy="median")),
+        ("clf", LGBMClassifier(
+            n_estimators=500, 
+            learning_rate=0.01, 
+            num_leaves=31,
+            min_child_samples=20, 
+            subsample=0.85, 
+            subsample_freq=1,
+            colsample_bytree=0.7, 
+            reg_alpha=0.0, 
+            reg_lambda=1.0,
+            n_jobs=-1, 
+            random_state=42, 
+            verbose=-1,
+        )),
+    ])
+
+
+def log_final_model(pipeline, metrics: dict, metadata_path: Path, policy_curve_path: Path, 
+                    extra_params: dict = None, business_metrics: dict = None):
+    """Loguea el modelo final, métricas y artefactos en MLflow."""
+    setup_mlflow()
+    with mlflow.start_run(run_name="final-lgbm-production"):
+        mlflow.log_params({
+            "model_family": "LightGBM tuned",
+            "n_features": pipeline.named_steps["clf"].n_features_in_,
+            "cv_folds": 5,
+            **(extra_params or {})
+        })
+        
+        mlflow.log_metrics({
+            **metrics,
+            **(business_metrics or {})
+        })
+        
+        if metadata_path.exists():
+            mlflow.log_artifact(str(metadata_path))
+        if policy_curve_path.exists():
+            mlflow.log_artifact(str(policy_curve_path))
+        
+        mlflow.sklearn.log_model(
+            sk_model=pipeline,
+            name="model",
+            registered_model_name="CreditScoringLGBM",
+            serialization_format="skops",
+            skops_trusted_types=[
+                "collections.OrderedDict",
+                "lightgbm.basic.Booster",
+                "lightgbm.sklearn.LGBMClassifier",
+                "numpy.dtype",
+            ],
+        )
+        print(f"✅ MLflow run ID: {mlflow.active_run().info.run_id}")
