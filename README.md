@@ -71,12 +71,12 @@ Para garantizar la auditabilidad del modelo, se utilizó SHAP (SHapley Additive 
 Las variables más influyentes son el uso del cupo de tarjeta (`revolving_utilization`), atrasos históricos (`total_past_due`) y la edad (`age`). 
 
 
-`![SHAP Summary](https://github.com/gabarosky/credit_scoring/blob/852341a5b7a73e7e77a0662ea2a93aeeb77e2bb1/assets/shap_summary.png)`
+`![SHAP Summary](https://raw.githubusercontent.com/gabarosky/credit_scoring/main/assets/shap_summary.png)`
 
 **Explicabilidad Local (Waterfall):**
 El modelo permite explicar por qué un cliente específico fue aprobado o rechazado, mostrando la contribución exacta de cada variable a su score final.
 
-`![SHAP Waterfall](https://github.com/gabarosky/credit_scoring/blob/852341a5b7a73e7e77a0662ea2a93aeeb77e2bb1/assets/shap_waterfall.png)`
+`![SHAP Waterfall](https://raw.githubusercontent.com/gabarosky/credit_scoring/main/assets/shap_waterfall.png)`
 
 ## 6. Estructura del Repositorio
 
