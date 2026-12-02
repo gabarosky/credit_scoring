@@ -43,3 +43,9 @@ def generate_kaggle_submission(test_path: Path, out_path: Path):
     
     submission.to_csv(out_path, index=False)
     print(f"✅ Archivo generado en {out_path}")
+
+if __name__ == "__main__":
+    TEST_PATH = ROOT / "data" / "raw" / "cs-test.csv"
+    OUT_PATH = ROOT / "data" / "submission_kaggle.csv"
+    
+    generate_kaggle_submission(TEST_PATH, OUT_PATH)
