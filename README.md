@@ -19,9 +19,9 @@ Se utilizó el dataset público **"Give Me Some Credit"** (Kaggle). Para garanti
 | :--- | :--- |
 | Validación Cruzada Local (5-fold) | 0.8661 |
 | Kaggle Public Leaderboard (30% datos) | 0.8620 |
-| **Kaggle Private Leaderboard (70% datos)** | **0.86848** |
+| **Kaggle Private Leaderboard (70% datos)** | **0.86847** |
 
-La consistencia entre la validación local y el leaderboard privado confirma la ausencia de sobreajuste. Esta puntuación sería suficiente para un Top 32 en la competencia de Kaggle con un único modelo LightGBM calibrado y explicable, priorizando la utilidad de negocio sobre el ranking bruto.
+La consistencia entre la validación local y el leaderboard privado confirma la ausencia de sobreajuste. Esta puntuación sería suficiente para un Top 34 en la competencia de Kaggle con un único modelo LightGBM calibrado y explicable, priorizando la utilidad de negocio sobre el ranking bruto.
 
 ## 3. Metodología y Selección del Modelo
 
