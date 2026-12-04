@@ -17,7 +17,7 @@ Se utilizó el dataset público **"Give Me Some Credit"** (Kaggle). Para garanti
 
 | Métrica | AUC |
 | :--- | :--- |
-| Validación Cruzada Local (5-fold) | 0.8662 |
+| Validación Cruzada Local (5-fold) | 0.8661 |
 | Kaggle Public Leaderboard (30% datos) | 0.8620 |
 | **Kaggle Private Leaderboard (70% datos)** | **0.86848** |
 
@@ -32,9 +32,10 @@ Se evaluaron tres familias de modelos utilizando su configuración estándar (si
 
 | Modelo (Defaults) | AUC | PR-AUC | Brier Score |
 | :--- | :--- | :--- | :--- |
-| Regresión Logística | 0.8532 | 0.3811 | 0.0508 |
-| Random Forest | 0.8614 | 0.3976 | 0.0495 |
-| **LightGBM Baseline** | **0.8643** | **0.3983** | **0.0491** |
+| Regresión Logística | 0.8539 | 0.3815 | 0.0508 |
+| Random Forest | 0.8615 | 0.3974 | 0.0492 |
+| **LightGBM Baseline** | **0.8645** | **0.3990** | **0.0491** |
+
 
 **Decisión:** LightGBM demostró ser la familia ganadora, superando al baseline regulatorio (Logit) en capacidad discriminativa (AUC +0.011, PR-AUC +0.017). Se descartó el uso de técnicas de balanceo (SMOTE y `scale_pos_weight`) porque distorsionaban severamente el Brier Score (calibración) sin mejoras significativas en PR-AUC.
 
@@ -44,9 +45,9 @@ Sobre el ganador (LightGBM), se ejecutó un `RandomizedSearchCV` (12 combinacion
 | Modelo | AUC | PR-AUC | Brier Score | Decisión |
 | :--- | :--- | :--- | :--- | :--- |
 | LightGBM Baseline | 0.8643 | 0.3983 | 0.0491 | Descartado |
-| **LightGBM Tuneado** | **0.8662** | **0.4053** | **0.0488** | **Elegido** |
+| **LightGBM Tuneado** | **0.8661** | **0.4045** | **0.0488** | **Elegido** |
 
-**Nota sobre calibración:** A pesar del tuning, el modelo final no requirió calibración post-hoc (Platt/Isotonic). Su `Expected Calibration Error (ECE)` fue de **0.0009**, indicando que las probabilidades emitidas son reales y aptas para el cálculo de Expected Loss.
+**Nota sobre calibración:** A pesar del tuning, el modelo final no requirió calibración post-hoc (Platt/Isotonic). Su `Expected Calibration Error (ECE)` fue de **0.0010**, indicando que las probabilidades emitidas son reales y aptas para el cálculo de Expected Loss.
 
 
 ## 4. Lógica de Negocio: Pérdida Esperada (Expected Loss)
@@ -57,8 +58,8 @@ El umbral de aprobación se fijó mediante la fórmula prudencial de Basilea: `E
 *   **Política elegida:** Maximizar aprobación sujeto a `bad_rate ≤ 5.0%`.
 
 **Threshold final:** `0.4053`.
-*   **Tasa de aprobación:** 96.58%.
-*   **Bad rate de la cartera:** 4.99%.
+*   **Tasa de aprobación:** 96.59%.
+*   **Bad rate de la cartera:** 5.00%.
 *   **EL rate (Break-even):** 3.00% del monto prestado.
 
 *(El notebook exporta `policy_curve.csv`, permitiendo simular otros apetitos de riesgo).*
@@ -115,6 +116,7 @@ credit-scoring-project/
 │   ├── metadata.json      
 │   └── policy_curve.csv   
 │
+├── setup.py
 ├── mlruns/                # Tracking local de MLflow (gitignoreado)
 ├── .gitignore
 ├── requirements.txt
@@ -122,17 +124,23 @@ credit-scoring-project/
 ```
 
 ## 7. Cómo ejecutar el proyecto localmente
-### 1. Instalar dependencias:
 
+### 1. Instalar dependencias:
 ```bash
 pip install -r requirements.txt
 ```
-### 2. Ver la interfaz de MLflow (historial de experimentos):
+
+###2. Instalar el proyecto en modo editable (para reconocer el módulo `src/`):
+```bash
+pip install -e 
+```
+
+### 3. Ver la interfaz de MLflow (historial de experimentos):
 
 ```bash
 mlflow ui
 ```
-### 3. Generar predicciones batch (ej. para Kaggle):
+### 4. Generar predicciones batch (ej. para Kaggle):
 
 ```bash
 python -m src.predict
