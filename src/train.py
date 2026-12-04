@@ -79,6 +79,7 @@ def log_run(run_name: str, model, X: pd.DataFrame, y: pd.Series,
         
     return metrics
 
+
 def baseline_logit() -> Pipeline:
     return Pipeline([
         ("imputer", SimpleImputer(strategy="median")),
