@@ -8,6 +8,7 @@ os.environ["MLFLOW_ALLOW_FILE_STORE"] = "true"
 
 import mlflow
 import mlflow.sklearn
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
 from sklearn.model_selection import StratifiedKFold
@@ -22,6 +23,34 @@ ROOT = Path(__file__).resolve().parent.parent
 MLFLOW_DIR = ROOT / "mlruns"
 MLFLOW_DIR.mkdir(parents=True, exist_ok=True)
 CV = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+
+
+class Winsorizer(BaseEstimator, TransformerMixin):
+    """Recorta los valores extremos usando Q3 + 1.5 * IQR (solo en train)."""
+    def __init__(self, columns=None):
+        self.columns = columns
+
+    def fit(self, X, y=None):
+        if self.columns is None:
+            self.columns_ = X.select_dtypes(include="number").columns
+        else:
+            self.columns_ = self.columns
+            
+        self.bounds_ = {}
+        for col in self.columns_:
+            q1 = X[col].quantile(0.25)
+            q3 = X[col].quantile(0.75)
+            iqr = q3 - q1
+            self.bounds_[col] = (q1 - 1.5 * iqr, q3 + 1.5 * iqr)
+        return self
+
+    def transform(self, X):
+        X_out = X.copy()
+        for col in self.columns_:
+            lower, upper = self.bounds_[col]
+            # Nos aseguramos de que el límite inferior no sea negativo (ej. ingresos o líneas de crédito)
+            X_out[col] = X_out[col].clip(lower=max(lower, 0), upper=upper)
+        return X_out
 
 
 def evaluate_cv(model, X: pd.DataFrame, y: pd.Series, cv=CV) -> tuple[dict, np.ndarray]:
@@ -57,15 +86,15 @@ def setup_mlflow(experiment_name="credit_scoring_models"):
     mlflow.set_tracking_uri(MLFLOW_DIR.resolve().as_uri())
     mlflow.set_experiment(experiment_name)
 
+
 def log_run(run_name: str, model, X: pd.DataFrame, y: pd.Series,
-            feature_groups: list[str], extra_params: dict = None) -> dict:
-    """Loguea un run de benchmark de features en MLflow (usado en Notebook 02)."""
+            feature_groups: list[str], extra_params: dict = None) -> tuple[dict, np.ndarray]:
+    """Loguea un run de benchmark de features en MLflow y devuelve (métricas, OOF)."""
     mlflow.set_tracking_uri(MLFLOW_DIR.resolve().as_uri())
     mlflow.set_experiment("credit_scoring_features")
 
-    # El nuevo evaluate_cv devuelve una tupla: (metrics, oof_probs)
-    # Para el benchmark de features, ignoramos las oof_probs usando "_"
-    metrics, _ = evaluate_cv(model, X, y) 
+    # Calculamos una sola vez: métricas y oof_probs
+    metrics, oof = evaluate_cv(model, X, y) 
     
     with mlflow.start_run(run_name=run_name):
         mlflow.log_params({
@@ -77,41 +106,42 @@ def log_run(run_name: str, model, X: pd.DataFrame, y: pd.Series,
         })
         mlflow.log_metrics(metrics)
         
-    return metrics
+    return metrics, oof
 
 
 def baseline_logit() -> Pipeline:
     return Pipeline([
-        ("imputer", SimpleImputer(strategy="median")),
+        # Al agregar .set_output, el imputer devuelve un DataFrame de Pandas
+        ("imputer", SimpleImputer(strategy="median").set_output(transform="pandas")),
+        ("winsorizer", Winsorizer(columns=["monthly_income", "open_credit_lines", "real_estate_loans"])),
         ("scaler",  StandardScaler()),
         ("clf",     LogisticRegression(max_iter=2000, solver="lbfgs", random_state=42)),
     ])
 
-
 def baseline_rf() -> Pipeline:
     return Pipeline([
-        ("imputer", SimpleImputer(strategy="median")),
+        ("imputer", SimpleImputer(strategy="median").set_output(transform="pandas")),
+        ("winsorizer", Winsorizer(columns=["monthly_income", "open_credit_lines", "real_estate_loans"])),
         ("clf", RandomForestClassifier(
             n_estimators=300, min_samples_leaf=10, max_depth=None,
             n_jobs=-1, random_state=42,
         )),
     ])
 
-
 def baseline_lgbm() -> Pipeline:
     return Pipeline([
-        ("imputer", SimpleImputer(strategy="median")),
+        ("imputer", SimpleImputer(strategy="median").set_output(transform="pandas")),
+        ("winsorizer", Winsorizer(columns=["monthly_income", "open_credit_lines", "real_estate_loans"])),
         ("clf", LGBMClassifier(
             n_estimators=300, learning_rate=0.05, num_leaves=31,
             n_jobs=-1, random_state=42, verbose=-1,
         )),
     ])
 
-
 def lgbm_tuned() -> Pipeline:
-    """LightGBM con hiperparámetros óptimos (Sección 4)."""
     return Pipeline([
-        ("imputer", SimpleImputer(strategy="median")),
+        ("imputer", SimpleImputer(strategy="median").set_output(transform="pandas")),
+        ("winsorizer", Winsorizer(columns=["monthly_income", "open_credit_lines", "real_estate_loans"])),
         ("clf", LGBMClassifier(
             n_estimators=500, 
             learning_rate=0.01, 
@@ -127,7 +157,6 @@ def lgbm_tuned() -> Pipeline:
             verbose=-1,
         )),
     ])
-
 
 def log_final_model(pipeline, metrics: dict, metadata_path: Path, policy_curve_path: Path, 
                     extra_params: dict = None, business_metrics: dict = None):
@@ -161,6 +190,7 @@ def log_final_model(pipeline, metrics: dict, metadata_path: Path, policy_curve_p
                 "lightgbm.basic.Booster",
                 "lightgbm.sklearn.LGBMClassifier",
                 "numpy.dtype",
+		"src.train.Winsorizer",
             ],
         )
         print(f"✅ MLflow run ID: {mlflow.active_run().info.run_id}")
