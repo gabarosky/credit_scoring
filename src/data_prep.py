@@ -26,17 +26,17 @@ def build_stg(db_path: str = DB_PATH) -> None:
         con.execute("""
             CREATE OR REPLACE TABLE stg_credit_applications AS
             SELECT
-                "SeriousDlqin2yrs"                                  AS target,
-                "RevolvingUtilizationOfUnsecuredLines"              AS revolving_utilization,
                 age,
-                "NumberOfTime30-59DaysPastDueNotWorse"              AS times_30_59_dpd,
-                "DebtRatio"                                         AS debt_ratio,
-                CAST(NULLIF("MonthlyIncome", 'NA') AS DOUBLE)       AS monthly_income,
+                CAST(NULLIF("NumberOfDependents", 'NA') AS INTEGER) AS dependents,
                 "NumberOfOpenCreditLinesAndLoans"                   AS open_credit_lines,
-                "NumberOfTimes90DaysLate"                           AS times_90_dpd,
+                "RevolvingUtilizationOfUnsecuredLines"              AS revolving_utilization,
+                CAST(NULLIF("MonthlyIncome", 'NA') AS DOUBLE)       AS monthly_income,
+                "DebtRatio"                                         AS debt_ratio,
                 "NumberRealEstateLoansOrLines"                      AS real_estate_loans,
+                "NumberOfTime30-59DaysPastDueNotWorse"              AS times_30_59_dpd,
                 "NumberOfTime60-89DaysPastDueNotWorse"              AS times_60_89_dpd,
-                CAST(NULLIF("NumberOfDependents", 'NA') AS INTEGER) AS dependents
+                "NumberOfTimes90DaysLate"                           AS times_90_dpd,
+                "SeriousDlqin2yrs"                                  AS target
             FROM raw_credit_applications
         """)
     finally:
